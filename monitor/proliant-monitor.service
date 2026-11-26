@@ -1,0 +1,14 @@
+[Unit]
+Description=Latido del proliant hacia Healthchecks.io (disco, contenedores, watchdog, sync_stock)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/lapalma/proliant-monitor/monitor.py run
+Restart=always
+RestartSec=20
+StateDirectory=proliant-monitor
+
+[Install]
+WantedBy=multi-user.target

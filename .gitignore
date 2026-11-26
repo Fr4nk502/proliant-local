@@ -1,0 +1,15 @@
+# Secretos y credenciales locales
+.env
+.env.*
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Respaldos y temporales
+*.bak
+*.tmp
+*.log
+.DS_Store

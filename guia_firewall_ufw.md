@@ -23,15 +23,25 @@ Para actualizar la lista de IPs permitidas (si Cloudflare cambia sus servidores)
 1.  Busca el script en el servidor (normalmente en `~/scripts/update_cf_ips.sh`).
 2.  Ejecútalo con `sudo`.
 
-## 4. Acceso SSH Seguro y Rescate Local
+## 4. Acceso SSH Seguro (Solo Tailscale)
 
-El puerto SSH (22) está protegido con doble vía de acceso:
+Desde el **02 Dic 2026**, el puerto SSH (22) está restringido **exclusivamente** a la interfaz virtual de Tailscale:
 
-1. **Vía Remota (Tailscale):** Permitido en la interfaz virtual `tailscale0` (`sudo ufw allow in on tailscale0 to any port 22`).
-2. **Vía de Rescate en Red Local (LAN):** Permitido desde la subred local de oficina `172.16.11.0/24` (`sudo ufw allow from 172.16.11.0/24 to any port 22 proto tcp`).
+* **Vía Remota (Tailscale):** `sudo ufw allow in on tailscale0 to any port 22`
+
+Se eliminaron las reglas genéricas (`22/tcp Anywhere` en IPv4/IPv6) y el acceso de rescate por LAN (`172.16.11.0/24`). Toda conexión SSH fuera de `tailscale0` queda bloqueada.
 
 > [!NOTE]
-> Esto permite conectarse directamente con `ssh fr4nk@172.16.11.21` cuando estés en la red local de la empresa, evitando bloqueos si la red de Tailscale no está disponible. Toda conexión fuera de estos dos orígenes es bloqueada.
+> En caso de fallo de Tailscale o corte de internet con reinicio del servidor, el acceso de contingencia se realiza de forma física en el servidor (monitor/teclado) o mediante consola de administración local.
+
+## 5. Acceso Interno a `lpso.cc` (Palma Montufar y Palma Terminal)
+
+La aplicación web de `lpso` corre en Docker rootless (Caddy en `172.16.11.21:8443`) y `lpso-nft.service` (`/etc/lpso/nftables-lpso.conf`) redirige el puerto `443 → 8443`. La IP `172.16.11.21` está reservada en UniFi (Palma Montufar) para la MAC `00:23:7d:9c:a8:6f`.
+
+Las subredes permitidas en UFW hacia `8443/tcp` son:
+
+* **Palma Montufar (LAN local):** `sudo ufw allow from 172.16.8.0/21 to any port 8443 proto tcp comment 'lpso https (443 se redirige a 8443)'`
+* **Palma Terminal (vía UniFi Site Magic):** `sudo ufw allow from 172.16.2.0/24 to any port 8443 proto tcp comment 'lpso https Palma Terminal'`
 
 ---
 

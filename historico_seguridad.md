@@ -27,14 +27,14 @@ El cortafuegos no venía configurado y permitía comunicación libre. Ahora oper
 
 1.  **Denegación global:** `sudo ufw default deny incoming`. Se ignora el 100% de las conexiones entrantes de internet sin permiso explícito.
 2.  **Permiso de Salida:** `sudo ufw default allow outgoing`. El servidor sí puede descargar cosas de internet (ej. instalar paquetes o actualizar la lista de Cloudflare).
-3.  **Acceso SSH (Red de Administración Tailscale):** `sudo ufw allow in on tailscale0 to any port 22`. Solo se permite entrar por SSH de forma remota si la conexión proviene de la red virtual privada Tailscale.
-4.  **Acceso SSH de Rescate (Red Local LAN - 24 Ago 2026):** `sudo ufw allow from 172.16.11.0/24 to any port 22 proto tcp`. Permite administración SSH directa mediante la IP local (`172.16.11.21`) desde computadoras dentro del segmento de red de trabajo, previniendo bloqueos ante contingencias de Tailscale o caídas de internet.
+3.  **Acceso SSH (Exclusivo por Tailscale — endurecido el 02 Dic 2026):** `sudo ufw allow in on tailscale0 to any port 22`. Solo se permite entrar por SSH si la conexión proviene de la red privada Tailscale. El **02 Dic 2026** se eliminaron las reglas abiertas (`22/tcp Anywhere` IPv4/IPv6) y el acceso de rescate por LAN (`172.16.11.0/24`), cerrando por completo el puerto 22 en la interfaz física `enp7s0`.
 
-**Regla de Intranet (`sync_stock`):**
-Tu aplicación interna corre en el puerto 5000. No queríamos que nadie en internet pudiera verla.
+**Reglas de Intranet (`sync_stock` y `lpso.cc`):**
+Tu aplicación interna `sync_stock` corre en el puerto 5000 y `lpso.cc` corre bajo Docker rootless en el puerto 8443 (con redirección `443 → 8443` vía `nftables` en `lpso-nft.service` y reserva de IP fija `172.16.11.21` en UniFi para la MAC `00:23:7d:9c:a8:6f`).
 
-- **Regla:** `sudo ufw allow from 172.16.8.0/21 to any port 5000`.
-- **Qué hace:** La aplicación solo responderá a las computadoras de clientes dentro del rango exacto de red (`172.16.8.0` a `172.16.15.254`) de la empresa Ferretería La Palma. Es invisible para el resto del mundo.
+- **`sync_stock` (Palma Montufar):** `sudo ufw allow from 172.16.8.0/21 to any port 5000` — accesible solo desde la subred local (`172.16.8.0` a `172.16.15.254`).
+- **`lpso.cc` (Palma Montufar):** `sudo ufw allow from 172.16.8.0/21 to any port 8443 proto tcp`.
+- **`lpso.cc` (Palma Terminal — 02 Dic 2026):** `sudo ufw allow from 172.16.2.0/24 to any port 8443 proto tcp` — permite el acceso desde Palma Terminal a través del túnel UniFi Site Magic.
 
 ---
 

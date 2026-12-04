@@ -519,3 +519,51 @@ El sistema de monitorización local (`proliant-monitor`) funcionó con total pre
 1. **Revisión del UPS físico:** Comprobar estado de batería y capacidad de respaldo ante cortes en el cuarto de servidores.
 2. **Conexión de datos USB/NUT:** Gestionar un UPS con conexión USB para permitir el apagado ordenado automático ante fallas eléctricas.
 
+---
+
+# ⚠️ Evento ATA #2: Timeout `READ DMA` en SSD `ata4` sin caída de servicios (3 de Diciembre de 2026)
+
+## 1. Resumen
+* **Qué se observó:** Healthchecks.io envió correo `DOWN | Proliant - servidor` el **jueves 3 de Diciembre de 2026 a las 17:54:30 CST** (`received a failure signal`) y recuperación `UP` a las **17:59:32 CST** (ventana de alerta: **5 minutos y 1 segundo**). Durante ese lapso, el acceso a `sync_stock` desde el móvil vía Tailscale siguió funcionando con normalidad.
+* **Por qué saltó la alerta sin caída real:** El servidor **no se reinició ni se congeló** (acumulaba `2 días, 7 h 43 min` encendido continuo desde el mantenimiento del 1 de Diciembre, con kernel `6.8.0-151-generic`). La alerta fue disparada intencionalmente por la regla de detección temprana de eventos de disco del monitor (`proliant-monitor.service`), que envía `/fail` cuando el kernel registra errores `ata*` o `hard resetting link`. En la ronda siguiente (5 min después), al no haber nuevos eventos, envió `OK`.
+* **Antecedente:** Es el **segundo evento ATA aislado** en casi 2 meses sobre el mismo SSD principal `sda` (`KINGSTON SA400S37240G`, firmware `SBFKB1H5`, puerto `ata4` / ICH9 `ata_piix`). El primero fue el **8 de Octubre de 2026 a las 11:01:21** (`WRITE DMA`).
+
+## 2. Evidencia del Kernel y Servicios
+* **Registros del kernel (`journalctl -k`):**
+  ```text
+  Dec 03 17:52:22 proliant-server kernel: ata4.00: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x6 frozen
+  Dec 03 17:52:22 proliant-server kernel: ata4.00: failed command: READ DMA
+  Dec 03 17:52:22 proliant-server kernel: ata4.00: cmd c8/00:08:d8:c1:78/00:00:00:00:00/e3 tag 0 dma 4096 in
+                                                   res 40/00:00:00:4f:c2/00:00:00:00:00/00 Emask 0x4 (timeout)
+  Dec 03 17:52:22 proliant-server kernel: ata4.00: status: { DRDY }
+  Dec 03 17:52:22 proliant-server kernel: ata4: hard resetting link
+  Dec 03 17:52:27 proliant-server kernel: ata4: SATA link up 3.0 Gbps (SStatus 123 SControl 300)
+  Dec 03 17:52:27 proliant-server kernel: ata4.00: configured for UDMA/133
+  Dec 03 17:52:27 proliant-server kernel: ata4: EH complete
+  ```
+* **Duración e impacto:** Microparada de **5 segundos** (`17:52:22` → `17:52:27`). El kernel reinició el enlace SATA y completó la operación sin `I/O error` ni errores en EXT4. No hubo eventos posteriores hasta la revisión del 4 de Diciembre (07:25 CST).
+* **UPS y energía:** `/var/log/ups-events.log` sin eventos el 3 de Diciembre; UPS `members-ups` estable en `OL`, batería `100%`, carga `14%`, red `118.2–121.3 V`.
+* **Servicios (verificados el 4 de Diciembre, 07:25 CST):** Uptime `2 days, 21:14`, `0` unidades systemd fallidas, Docker Sistema (5/5 arriba), `azulinc`, `lpso` y `cloudflared` operando con normalidad.
+
+## 3. Verificación SMART del SSD (`/dev/sda`, 4 de Diciembre de 2026 - 07:28 CST)
+
+| Atributo SMART | Valor | Interpretación |
+| :--- | :--- | :--- |
+| **Salud general / Error Log** | `PASSED` / `No Errors Logged` | Sin fallos registrados en el disco |
+| `231 SSD_Life_Left` | **96%** (`2965 GiB` escritos, `4971 GiB` flash, promedio 39 borrados) | Desgaste mínimo |
+| `194 Temperature_Celsius` | **31 °C** (Min/Max: 21 / 50 °C) | Temperatura óptima |
+| `1 Raw_Read_Error_Rate` / `187 Reported_Uncorrect` | **0** / **0** | Sin errores de lectura ni sectores incorregibles |
+| `172/182 Erase_Fail` / `181 Program_Fail` | **0** / **0** | Sin fallos de borrado ni escritura NAND |
+| `170 Bad_Blk_Ct_Lat/Erl` | **0 / 18** | `0` bloques malos nuevos (`18` de fábrica) |
+| `196 Reallocated_Event_Count` | **0** | Sin reasignaciones de sectores |
+| `168 SATA_Phy_Error_Count` | **0** | Sin errores PHY de enlace |
+| `199 SATA_CRC_Error_Count` / `218 CRC_Error_Count` | **0** / **0** | Descarta cable SATA flojo o con ruido eléctrico |
+| `9 Power_On_Hours` | **10065 h** | — |
+| `12 Power_Cycle_Count` / `192 Unsafe_Shutdown_Count` | **1283** / **94** | Sin incremento atribuible al evento del 3/12 |
+
+## 4. Conclusión y Criterio de Vigilancia
+* **Diagnóstico:** Tanto el SSD como el enlace/cable SATA se encuentran sanos. El timeout aislado de `READ DMA` es consistente con una **microparada interna momentánea del Kingston A400 (`SBFKB1H5`, sin DRAM)** operando bajo el modo IDE heredado (`ata_piix`) de la placa ICH9.
+* **Acción:** No se requiere intervención inmediata (2 eventos aislados en casi 2 meses, ambos recuperados automáticamente en segundos y sin pérdida de datos).
+* **Cuándo actuar:** Si el evento comenzara a repetirse con frecuencia (p. ej., varias veces por semana) o incrementaran los atributos SMART `187 Reported_Uncorrect`, `196 Reallocated_Event_Count` o `199 SATA_CRC_Error_Count`, planear el reemplazo por un SSD con caché DRAM / grado empresarial o evaluar cambio de BIOS a modo AHCI.
+
+
